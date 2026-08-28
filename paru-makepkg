@@ -1,0 +1,46 @@
+#!/usr/bin/bash
+
+set -u
+
+readonly build_user=_cachyos-update
+readonly build_root=/var/cache/cachyos-update-steamos
+readonly build_home=/var/lib/cachyos-update-steamos/build-home
+cwd=$(realpath -e -- "$PWD")
+root=$(realpath -e -- "$build_root")
+
+case $cwd/ in
+    "$root"/*) ;;
+    *)
+        echo "Refusing to build outside $root" >&2
+        exit 1
+        ;;
+esac
+
+entry=$(getent passwd "$build_user") || exit 1
+IFS=: read -r _ _ uid gid _ _ _ <<< "$entry"
+
+cleanup() {
+    /usr/bin/setfacl -Rb "$cwd" 2>/dev/null || true
+    find "$cwd" -xdev -exec chown -h root:root {} +
+    find "$cwd" -xdev \( -type f -o -type d \) -exec chmod go-w {} +
+}
+
+# paru prepares clones as root. The build account receives only the current
+# package tree, and loses write access again before paru installs the result.
+install -d -m 0700 -o "$uid" -g "$gid" "$build_home"
+cleanup
+find "$cwd" -xdev -exec chown -h "$uid:$gid" {} +
+trap cleanup EXIT HUP INT TERM
+
+runuser -u "$build_user" -- env -i \
+    HOME="$build_home" \
+    USER="$build_user" \
+    LOGNAME="$build_user" \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/bin \
+    MAKEFLAGS="${MAKEFLAGS:-}" \
+    /usr/bin/makepkg "$@"
+status=$?
+
+cleanup
+trap - EXIT HUP INT TERM
+exit "$status"

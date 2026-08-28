@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = gamescope-session-cachyos
+
+[Action]
+Description = Restoring CachyOS integration with Steam's OS updater...
+When = PostTransaction
+Exec = /usr/lib/cachyos-update-steamos/install-integration install

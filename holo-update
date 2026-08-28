@@ -1,0 +1,156 @@
+#!/usr/bin/bash
+
+set -u
+
+readonly NO_UPDATE=7
+readonly SYSTEM_PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
+readonly LOCK_FILE=/run/cachyos-update-steamos.lock
+readonly BUILD_ROOT=/var/cache/cachyos-update-steamos
+readonly PARU_HOME=/var/lib/cachyos-update-steamos/paru
+readonly MAKEPKG_WRAPPER=/usr/lib/cachyos-update-steamos/paru-makepkg
+
+log() {
+    logger -t cachyos-update-steamos -- "$*"
+}
+
+finish_first_boot() {
+    [[ -e /etc/handheld-first-boot ]] || return 1
+
+    rm -f /etc/handheld-first-boot
+    /usr/bin/systemctl restart graphical.target
+    return 0
+}
+
+check_repo_updates() {
+    /usr/bin/checkupdates
+}
+
+check_aur_updates() {
+    install -d -m 0700 "$PARU_HOME"
+    env -i HOME="$PARU_HOME" PATH="$SYSTEM_PATH" \
+        /usr/bin/paru -Qua --devel --noconfirm
+}
+
+check_updates_locked() {
+    local repo_output='' aur_output=''
+    local repo_rc=0 aur_rc=0 failed=0
+
+    repo_output=$(check_repo_updates)
+    repo_rc=$?
+    if (( repo_rc != 0 && repo_rc != 2 )); then
+        log "Repository update check failed with status $repo_rc"
+        failed=1
+    fi
+
+    if command -v paru >/dev/null; then
+        aur_output=$(check_aur_updates)
+        aur_rc=$?
+        if (( aur_rc != 0 )); then
+            log "AUR update check failed with status $aur_rc"
+            failed=1
+        fi
+    fi
+
+    if [[ -n $repo_output || -n $aur_output ]]; then
+        [[ -n $repo_output ]] && printf '%s\n' "$repo_output"
+        [[ -n $aur_output ]] && printf '%s\n' "$aur_output"
+        return 0
+    fi
+
+    (( failed == 0 )) || return 1
+    return "$NO_UPDATE"
+}
+
+check_updates() {
+    local status
+
+    exec 8>"$LOCK_FILE"
+    if ! flock -w 5 8; then
+        log "Skipping update check while a package transaction is running"
+        exec 8>&-
+        return "$NO_UPDATE"
+    fi
+
+    check_updates_locked
+    status=$?
+    flock -u 8
+    exec 8>&-
+    return "$status"
+}
+
+apply_with_paru() {
+    getent passwd _cachyos-update >/dev/null || {
+        log "The _cachyos-update build account does not exist"
+        return 1
+    }
+    install -d -m 0700 "$PARU_HOME"
+    install -d -m 0755 "$BUILD_ROOT"
+
+    log "Applying repository and AUR updates with paru"
+    env -i \
+        HOME="$PARU_HOME" \
+        PATH="$SYSTEM_PATH" \
+        /usr/bin/paru -Syu \
+            --noconfirm \
+            --skipreview \
+            --noupgrademenu \
+            --useask \
+            --batchinstall \
+            --cleanafter \
+            --clonedir "$BUILD_ROOT" \
+            --makepkg "$MAKEPKG_WRAPPER"
+}
+
+apply_updates() {
+    if (( EUID != 0 )); then
+        log "Apply must run through the Steam Polkit helper"
+        return 1
+    fi
+
+    exec 9>"$LOCK_FILE"
+    if ! flock -w 5 9; then
+        log "Another package transaction is already running"
+        return 1
+    fi
+
+    if command -v paru >/dev/null; then
+        apply_with_paru
+    else
+        log "paru was not found; applying repository updates with pacman"
+        /usr/bin/pacman -Syu --noconfirm
+    fi
+}
+
+main() {
+    local arg command=apply
+
+    if finish_first_boot; then
+        return "$NO_UPDATE"
+    fi
+
+    for arg in "$@"; do
+        case $arg in
+            --supports-duplicate-detection)
+                return 0
+                ;;
+            --enable-duplicate-detection)
+                ;;
+            check)
+                command=check
+                ;;
+            *)
+                printf 'Unsupported argument: %s\n' "$arg" >&2
+                return 2
+                ;;
+        esac
+    done
+
+    case $command in
+        check) check_updates ;;
+        apply) apply_updates ;;
+    esac
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    main "$@"
+fi

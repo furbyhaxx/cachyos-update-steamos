@@ -1,0 +1,13 @@
+# shellcheck shell=sh
+
+post_install() {
+    /usr/lib/cachyos-update-steamos/install-integration install
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    /usr/lib/cachyos-update-steamos/install-integration restore
+}

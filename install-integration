@@ -1,0 +1,61 @@
+#!/usr/bin/bash
+
+set -eu
+
+readonly target=/usr/bin/holo-update
+readonly adapter=/usr/lib/cachyos-update-steamos/holo-update
+readonly state_dir=/var/lib/cachyos-update-steamos
+readonly backup=$state_dir/holo-update.displaced
+
+is_adapter() {
+    [[ -L $target ]] && [[ $(readlink -f -- "$target") == "$adapter" ]]
+}
+
+is_known_stub() {
+    local hash
+    [[ -f $target && ! -L $target ]] || return 1
+    hash=$(sha256sum "$target")
+    hash=${hash%% *}
+
+    case $hash in
+        4ddcddf7fdf4b5252110c40d1aedbc0778db57cb66320aa1066ec5d74d5af2ca) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+install_adapter() {
+    if is_adapter; then
+        return 0
+    fi
+
+    if ! is_known_stub; then
+        logger -t cachyos-update-steamos -- \
+            "Refusing to replace an unknown $target implementation"
+        return 0
+    fi
+
+    install -d -m 0755 "$state_dir"
+    install -m 0755 "$target" "$backup"
+    ln -sfn "$adapter" "$target"
+    logger -t cachyos-update-steamos -- "Enabled Steam OS update integration"
+}
+
+restore_stub() {
+    if ! is_adapter; then
+        return 0
+    fi
+
+    if [[ -f $backup ]]; then
+        install -m 0755 "$backup" "$target"
+    else
+        rm -f "$target"
+        logger -t cachyos-update-steamos -- \
+            "Original $target was unavailable; reinstall gamescope-session-cachyos"
+    fi
+}
+
+case ${1:-install} in
+    install) install_adapter ;;
+    restore) restore_stub ;;
+    *) echo "Usage: $0 {install|restore}" >&2; exit 2 ;;
+esac
