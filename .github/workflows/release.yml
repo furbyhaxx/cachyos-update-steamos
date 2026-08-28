@@ -18,7 +18,7 @@ jobs:
         run: pacman -Syu --noconfirm base-devel shellcheck
       - name: Validate tag and package version
         run: |
-          source PKGBUILD
+          . ./PKGBUILD
           test "${GITHUB_REF_NAME#v}" = "$pkgver"
       - name: Run tests and lint
         run: |

@@ -1,5 +1,5 @@
 pkgname=cachyos-update-steamos
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Integrate CachyOS repository and AUR updates with Steam's OS update UI"
 arch=('any')
