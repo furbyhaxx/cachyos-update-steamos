@@ -34,7 +34,15 @@ command() { [[ $1 == -v && $2 == paru ]]; }
 check_aur_updates() { printf 'example-aur 1 -> 2\n'; }
 assert_status 0 check_updates_locked
 
+# A failing AUR check must not hide or block the repository result.
 check_aur_updates() { return 1; }
+assert_status 7 check_updates_locked
+
+check_repo_updates() { printf 'linux-cachyos 1 -> 2\n'; }
+assert_status 0 check_updates_locked
+
+check_repo_updates() { return 1; }
+check_aur_updates() { return 0; }
 assert_status 1 check_updates_locked
 
 if (( failures != 0 )); then

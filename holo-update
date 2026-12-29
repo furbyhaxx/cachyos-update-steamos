@@ -26,9 +26,28 @@ check_repo_updates() {
 }
 
 check_aur_updates() {
-    install -d -m 0700 "$PARU_HOME"
-    env -i HOME="$PARU_HOME" PATH="$SYSTEM_PATH" \
-        /usr/bin/paru -Qua --devel --noconfirm
+    local home=$PARU_HOME output='' errors='' error_file rc=0
+
+    # Steam runs the check as the session user, only apply runs as root.
+    if (( EUID != 0 )); then
+        home=${XDG_CACHE_HOME:-$HOME/.cache}/cachyos-update-steamos/paru
+    fi
+    install -d -m 0700 "$home"
+
+    error_file=$(mktemp) || return 1
+    output=$(env -i HOME="$home" PATH="$SYSTEM_PATH" \
+        /usr/bin/paru -Qua --devel --noconfirm 2>"$error_file") || rc=$?
+    errors=$(<"$error_file")
+    rm -f "$error_file"
+
+    # Like pacman -Qu, paru exits 1 without any output when nothing is outdated.
+    if (( rc == 1 )) && [[ -z $output && -z $errors ]]; then
+        return 0
+    fi
+
+    [[ -n $output ]] && printf '%s\n' "$output"
+    (( rc == 0 )) || log "paru: ${errors:-no error output}"
+    return "$rc"
 }
 
 check_updates_locked() {
@@ -46,8 +65,7 @@ check_updates_locked() {
         aur_output=$(check_aur_updates)
         aur_rc=$?
         if (( aur_rc != 0 )); then
-            log "AUR update check failed with status $aur_rc"
-            failed=1
+            log "AUR update check unavailable (status $aur_rc); reporting repository updates only"
         fi
     fi
 

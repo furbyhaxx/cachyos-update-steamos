@@ -1,0 +1,3 @@
+# The unprivileged check and the root apply share this lock.
+f /run/cachyos-update-steamos.lock 0666 root root -
+d /var/lib/cachyos-update-steamos/paru 0700 root root -
